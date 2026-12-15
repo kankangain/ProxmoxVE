@@ -10,6 +10,8 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Source: https://github.com/pterodactyl/panel
 
 APP="Pterodactyl-Panel"
+PANEL_VERSION="v2.0.0"
+
 var_tags="${var_tags:-gaming}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-1024}"
@@ -33,25 +35,21 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -d /opt/pterodactyl-panel ]]; then
-    msg_error "No ${APP} Installation Found!"
+  local PANEL_DIR="/opt/pterodactyl-panel"
+
+  if [[ ! -f "${PANEL_DIR}/artisan" || ! -f "${PANEL_DIR}/.env" ]]; then
+    msg_error "No valid ${APP} installation found!"
     exit 1
   fi
 
-  cd /opt/pterodactyl-panel || exit 1
+  cd "$PANEL_DIR" || exit 1
 
-  if [[ ! -f .env ]]; then
-    msg_error "Pterodactyl .env file not found!"
-    exit 1
-  fi
-
-  # p:upgrade is the supported updater for Panel 2.x.
-  # Do not use it to migrate a Panel 1.x installation to v2.
+  # Require Panel 2.x. p:upgrade cannot migrate Panel 1.x to 2.0.
   if ! php artisan list --raw 2>/dev/null |
     awk '$1 == "p:upgrade" { found = 1 } END { exit !found }'; then
-    msg_error "Pterodactyl Panel 2.x updater was not found!"
-    msg_error "This updater requires an existing Panel 2.x installation."
-    msg_error "For Panel 1.x to 2.x, follow the official migration guide:"
+    msg_error "The Pterodactyl 2.x updater was not found."
+    msg_error "Panel 1.x cannot be upgraded using this script."
+    msg_error "Follow the official v1-to-v2 migration procedure:"
     msg_error "https://docs.pterodactyl.io/v2/upgrading/upgrading-from-v1"
     exit 1
   fi
@@ -61,30 +59,35 @@ function update_script() {
   PHP_VERSION="8.4" PHP_APACHE="YES" PHP_FPM="YES" PHP_MODULE="mysql" setup_php
   setup_composer
 
+  # Preserve the current environment configuration.
   msg_info "Backing Up Panel Configuration"
 
   local ENV_BACKUP="/root/pterodactyl-panel.env.$(date +%Y%m%d_%H%M%S)"
-  install -m 600 /opt/pterodactyl-panel/.env "$ENV_BACKUP"
 
-  msg_ok "Panel configuration backed up to ${ENV_BACKUP}"
+  cp -p "${PANEL_DIR}/.env" "$ENV_BACKUP"
+  chmod 600 "$ENV_BACKUP"
 
-  msg_warn "Ensure you have a recent MariaDB database backup before updating."
+  msg_ok "Panel configuration backed up"
 
-  msg_info "Updating ${APP} Using Native Pterodactyl Updater"
+  msg_warn "Make sure you have a recent MariaDB database backup."
 
-  cd /opt/pterodactyl-panel || exit 1
+  # IMPORTANT:
+  # Explicitly pin the updater to v2.0.0.
+  # Never remove the --release argument.
+  msg_info "Updating ${APP} to ${PANEL_VERSION}"
 
   if ! COMPOSER_ALLOW_SUPERUSER=1 $STD php artisan p:upgrade \
+    --release="${PANEL_VERSION}" \
     --user=www-data \
     --group=www-data; then
-    msg_error "Pterodactyl update failed!"
-    msg_error "Check the Panel logs and your database before retrying."
+    msg_error "Failed to update ${APP} to ${PANEL_VERSION}"
+    msg_error "Environment backup: ${ENV_BACKUP}"
     exit 1
   fi
 
-  msg_ok "Updated ${APP}"
+  msg_ok "Updated ${APP} to ${PANEL_VERSION}"
+  msg_ok "Update completed successfully!"
 
-  msg_ok "Updated successfully!"
   exit 0
 }
 

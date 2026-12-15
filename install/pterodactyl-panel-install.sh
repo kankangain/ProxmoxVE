@@ -15,11 +15,11 @@ setting_up_container
 network_check
 update_os
 
-# Pterodactyl Panel version
+# Strictly pinned Pterodactyl release.
 PANEL_VERSION="v2.0.0"
 PANEL_URL="https://github.com/pterodactyl/panel/releases/download/${PANEL_VERSION}/panel.tar.gz"
 
-# SHA-256 digest published with the official GitHub release asset.
+# SHA-256 digest published for the official v2.0.0 release asset.
 PANEL_SHA256="54f265d39621602fd1135ce0498e173b4546102ec255b875102d6455c956c175"
 
 msg_info "Installing Dependencies"
@@ -34,33 +34,33 @@ $STD apt install -y \
 
 msg_ok "Installed Dependencies"
 
-# Install MariaDB
+# MariaDB
 setup_mariadb
 
-# Install PHP 8.4 and required extensions
+# PHP 8.4 and required extensions
 PHP_VERSION="8.4" PHP_APACHE="YES" PHP_FPM="YES" PHP_MODULE="mysql" setup_php
 
-# Install Composer
+# Composer 2
 setup_composer
 
-# Enable Redis
+# Redis
 $STD systemctl enable --now redis-server
 
-# Create database
+# Database
 MARIADB_DB_NAME="panel" \
 MARIADB_DB_USER="pterodactyl" \
 MARIADB_DB_CREDS_FILE="$HOME/pterodactyl-panel.creds" \
 setup_mariadb_db
 
-# Admin information
+# Administrator details
 if [[ -z "${var_pterodactyl_panel_admin_email:-}" ]]; then
-  read -r -p "${TAB3}Provide an email address for admin login, this should be a valid email address: " var_pterodactyl_panel_admin_email || true
+  read -r -p "${TAB3}Provide an email address for admin login: " var_pterodactyl_panel_admin_email || true
 fi
 
 ADMIN_EMAIL="${var_pterodactyl_panel_admin_email:-}"
 
 [[ -n "$ADMIN_EMAIL" ]] || {
-  msg_error "No admin email given; set var_pterodactyl_panel_admin_email or answer the prompt"
+  msg_error "No admin email provided."
   exit 64
 }
 
@@ -76,29 +76,33 @@ fi
 
 NAME_LAST="${var_pterodactyl_panel_last_name:-User}"
 
-# Download and verify the official Panel release
+# Download official v2.0.0 release
 msg_info "Downloading Pterodactyl Panel ${PANEL_VERSION}"
 
 PANEL_ARCHIVE="/tmp/pterodactyl-panel-${PANEL_VERSION}.tar.gz"
 
-$STD curl -fL --retry 3 --connect-timeout 20 \
+$STD curl -fL \
+  --retry 3 \
+  --connect-timeout 20 \
   "$PANEL_URL" \
   -o "$PANEL_ARCHIVE"
 
 msg_ok "Downloaded Pterodactyl Panel ${PANEL_VERSION}"
 
+# Verify official archive
 msg_info "Verifying Release Archive"
 
-if ! printf '%s  %s\n' "$PANEL_SHA256" "$PANEL_ARCHIVE" | sha256sum --check --status; then
+if ! printf '%s  %s\n' "$PANEL_SHA256" "$PANEL_ARCHIVE" |
+  sha256sum --check --status; then
   rm -f "$PANEL_ARCHIVE"
-  msg_error "Panel archive SHA-256 verification failed!"
+  msg_error "SHA-256 verification failed!"
   exit 1
 fi
 
 msg_ok "Release archive verified"
 
-# Extract Panel
-msg_info "Extracting Pterodactyl Panel"
+# Extract release
+msg_info "Extracting Pterodactyl Panel ${PANEL_VERSION}"
 
 mkdir -p /opt/pterodactyl-panel
 
@@ -113,37 +117,36 @@ chmod -R 755 storage bootstrap/cache
 msg_ok "Extracted Pterodactyl Panel ${PANEL_VERSION}"
 
 # Install Panel
-msg_info "Installing Pterodactyl Panel"
+msg_info "Installing Pterodactyl Panel ${PANEL_VERSION}"
 
 cp .env.example .env
 
-ADMIN_PASS=$(random_password 13)
+ADMIN_PASS="$(random_password 13)"
 
 COMPOSER_ALLOW_SUPERUSER=1 $STD composer install \
   --no-dev \
   --optimize-autoloader \
   --no-interaction
 
-# Verify PHP platform requirements
 COMPOSER_ALLOW_SUPERUSER=1 $STD composer check-platform-reqs --no-dev
 
-# Generate application key.
-# This is a fresh installation, so key generation is required.
+# Generate key only for this fresh installation.
 $STD php artisan key:generate --force
 
-# Configure Panel environment
+# Configure application
 $STD php artisan p:environment:setup \
   --no-interaction \
   --author "$ADMIN_EMAIL" \
   --url "http://$LOCAL_IP"
 
+# Configure database
 $STD php artisan p:environment:database \
   --no-interaction \
   --database panel \
   --username pterodactyl \
   --password "$MARIADB_DB_PASS"
 
-# Database migrations and default eggs
+# Run migrations and seeders
 $STD php artisan migrate --seed --force --no-interaction
 
 # Create administrator
@@ -154,7 +157,7 @@ $STD php artisan p:user:make \
   --password "$ADMIN_PASS" \
   --name-first "$NAME_FIRST" \
   --name-last "$NAME_LAST" \
-  --username "admin"
+  --username admin
 
 # Scheduler
 echo "* * * * * php /opt/pterodactyl-panel/artisan schedule:run >> /dev/null 2>&1" |
@@ -167,12 +170,12 @@ chmod -R 755 \
   /opt/pterodactyl-panel/storage \
   /opt/pterodactyl-panel/bootstrap/cache
 
-# Compatibility symlink
+# Web directory symlink
 if [[ ! -e /var/www/pterodactyl && ! -L /var/www/pterodactyl ]]; then
   ln -s /opt/pterodactyl-panel /var/www/pterodactyl
 fi
 
-# Save credentials
+# Save installation credentials
 cat <<EOF >>"$HOME/pterodactyl-panel.creds"
 
 Pterodactyl Panel Version: ${PANEL_VERSION}

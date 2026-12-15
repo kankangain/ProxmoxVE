@@ -41,7 +41,7 @@ if [[ -z "${var_pterodactyl_panel_last_name:-}" ]]; then
 fi
 NAME_LAST="${var_pterodactyl_panel_last_name:-User}"
 
-fetch_and_deploy_gh_release "pterodactyl-panel" "pterodactyl/panel" "prebuild" "latest" "/opt/pterodactyl-panel" "panel.tar.gz"
+fetch_and_deploy_gh_release "pterodactyl-panel" "pterodactyl/panel" "prebuild" "latest" "/opt/pterodactyl-panel" "panel.tar.gz" "v2."
 
 msg_info "Installing pterodactyl Panel"
 cd /opt/pterodactyl-panel

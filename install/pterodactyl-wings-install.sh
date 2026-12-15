@@ -1,24 +1,47 @@
+
 #!/usr/bin/env bash
 
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: bvdberg01
-# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+# License: MIT
 # Source: https://github.com/pterodactyl/wings
 
+# Pterodactyl Panel 2.0 compatible Wings release
+WINGS_VERSION="${WINGS_VERSION:-v1.13.4}"
+
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+
 color
 verb_ip6
 catch_errors
+
 setting_up_container
 network_check
 update_os
 
 setup_docker
 
-fetch_and_deploy_gh_release "wings" "pterodactyl/wings" "singlefile" "latest" "/usr/local/bin" "wings_linux_$(arch_resolve)"
+# Download the Panel 2.0 tested Wings release
+msg_info "Installing Pterodactyl Wings ${WINGS_VERSION}"
+
+if ! fetch_and_deploy_gh_release \
+  "wings" \
+  "pterodactyl/wings" \
+  "singlefile" \
+  "$WINGS_VERSION" \
+  "/usr/local/bin" \
+  "wings_linux_$(arch_resolve)"; then
+
+  msg_error "Failed to install Pterodactyl Wings ${WINGS_VERSION}"
+  exit 1
+fi
+
+msg_ok "Installed Pterodactyl Wings ${WINGS_VERSION}"
+
 mkdir -p /etc/pterodactyl
 
-msg_info "Creating Service"
+msg_info "Creating Wings Service"
+
 cat <<EOF >/etc/systemd/system/wings.service
 [Unit]
 Description=Pterodactyl Wings Daemon
@@ -40,8 +63,10 @@ RestartSec=5s
 [Install]
 WantedBy=multi-user.target
 EOF
+
 systemctl enable -q --now wings
-msg_ok "Created Service"
+
+msg_ok "Created and enabled Wings Service"
 
 motd_ssh
 customize
